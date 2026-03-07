@@ -91,7 +91,17 @@ cd packages/shared && pnpm install && pnpm run build
 make contracts
 ```
 
-### 5. Run (use separate terminals)
+### 5. Run
+
+**Option A — One command (recommended):**
+
+```bash
+make up
+```
+
+Starts infra, Hardhat node, deploys contracts, and runs API + web. Press Ctrl+C to stop all.
+
+**Option B — Separate terminals:**
 
 | Terminal | Command | Purpose |
 |----------|---------|---------|
@@ -156,9 +166,10 @@ Deploy: `make deploy` (uses Hardhat node). For production, configure RPC and dep
 ## Makefile Targets
 
 ```bash
+make up            # Start everything (infra, node, deploy, API, web)
 make infra         # Start PostgreSQL + Redis
 make infra-down    # Stop infra
-make api-setup     # Install API deps, migrate, seed
+make api-setup     # Install API deps, migrate, seed (run once)
 make api           # Start API dev server
 make contracts     # Compile contracts
 make node          # Start Hardhat node

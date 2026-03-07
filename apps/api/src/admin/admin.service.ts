@@ -182,7 +182,9 @@ export class AdminService {
   }
 
   async getProjects(page = 1, limit = 20, status?: string) {
-    const skip = (page - 1) * limit;
+    const pageNum = typeof page === 'number' && !Number.isNaN(page) ? page : parseInt(String(page), 10) || 1;
+    const limitNum = typeof limit === 'number' && !Number.isNaN(limit) ? limit : parseInt(String(limit), 10) || 20;
+    const skip = (pageNum - 1) * limitNum;
     const where: Prisma.ProjectWhereInput = { deletedAt: null };
     if (status && ['DRAFT', 'PUBLISHED', 'ARCHIVED', 'ENDED'].includes(status)) {
       where.status = status as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' | 'ENDED';
@@ -192,7 +194,7 @@ export class AdminService {
       this.prisma.project.findMany({
         where,
         skip,
-        take: limit,
+        take: limitNum,
         orderBy: { createdAt: 'desc' },
         include: {
           _count: { select: { transactions: true } },
@@ -229,13 +231,21 @@ export class AdminService {
         transactionCount: p._count.transactions,
         publishedAt: p.publishedAt,
         createdAt: p.createdAt,
-        deployment: p.deployments[0] ?? null,
+        deployment: p.deployments[0]
+          ? {
+              ...p.deployments[0],
+              deployedBlock:
+                p.deployments[0].deployedBlock != null
+                  ? String(p.deployments[0].deployedBlock)
+                  : null,
+            }
+          : null,
       })),
       meta: {
-        page,
-        limit,
+        page: pageNum,
+        limit: limitNum,
         total,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.ceil(total / limitNum),
       },
     };
   }
@@ -251,13 +261,23 @@ export class AdminService {
     if (!project) {
       throw new NotFoundException('Project not found');
     }
+    const deployment = project.deployments[0];
+    const { deployments: _deployments, ...rest } = project;
     return {
-      ...project,
+      ...rest,
       totalRaised: project.totalRaised.toString(),
       saleRate: project.saleRate?.toString(),
       softCap: project.softCap?.toString(),
       hardCap: project.hardCap?.toString(),
-      deployment: project.deployments[0] ?? null,
+      deployment: deployment
+        ? {
+            ...deployment,
+            deployedBlock:
+              deployment.deployedBlock != null
+                ? String(deployment.deployedBlock)
+                : null,
+          }
+        : null,
     };
   }
 }

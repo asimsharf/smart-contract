@@ -3,6 +3,7 @@
  */
 
 import { Controller, Get, Post, Body, Query, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { IndexerService } from './indexer.service';
 import { AdminJwtAuthGuard } from '../auth/guards/admin-jwt-auth.guard';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -11,6 +12,7 @@ import { INDEXER_QUEUE, IndexerJobPayload } from './indexer.queue';
 
 @Controller('admin/indexer')
 @UseGuards(AdminJwtAuthGuard)
+@Throttle({ default: { limit: 500, ttl: 60000 } })
 export class IndexerController {
   constructor(
     private readonly indexerService: IndexerService,

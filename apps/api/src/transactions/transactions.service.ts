@@ -153,7 +153,9 @@ export class TransactionsService {
 
   async findAllAdmin(dto: QueryTransactionsDto) {
     const { page = 1, limit = 20, projectId, status, walletAddress, txHash } = dto;
-    const skip = (page - 1) * limit;
+    const pageNum = typeof page === 'number' && !Number.isNaN(page) ? page : parseInt(String(page), 10) || 1;
+    const limitNum = typeof limit === 'number' && !Number.isNaN(limit) ? limit : parseInt(String(limit), 10) || 20;
+    const skip = (pageNum - 1) * limitNum;
 
     const where: Record<string, unknown> = {};
     if (projectId) where.projectId = projectId;
@@ -165,19 +167,24 @@ export class TransactionsService {
       this.prisma.transaction.findMany({
         where,
         skip,
-        take: limit,
+        take: limitNum,
         orderBy: { createdAt: 'desc' },
         include: {
           project: { select: { id: true, title: true } },
-          user: { select: { id: true }, include: { walletAccounts: { take: 1 } } },
+          user: { select: { id: true, walletAccounts: { take: 1 } } },
         },
       }),
       this.prisma.transaction.count({ where }),
     ]);
 
     return {
-      data: transactions,
-      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      data: transactions.map((t) => ({
+        ...t,
+        amount: t.amount.toString(),
+        tokenAmount: t.tokenAmount?.toString(),
+        blockNumber: t.blockNumber != null ? String(t.blockNumber) : null,
+      })),
+      meta: { page: pageNum, limit: limitNum, total, totalPages: Math.ceil(total / limitNum) },
     };
   }
 

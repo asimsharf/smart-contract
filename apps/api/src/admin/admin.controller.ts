@@ -11,6 +11,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AdminService } from './admin.service';
 import { AdminJwtAuthGuard } from '../auth/guards/admin-jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -44,6 +45,7 @@ class AdminProjectsQueryDto {
 @Controller('admin')
 @UseGuards(AdminJwtAuthGuard, RolesGuard)
 @Roles(AdminRole.SUPER_ADMIN, AdminRole.ADMIN, AdminRole.MODERATOR)
+@Throttle({ default: { limit: 500, ttl: 60000 } })
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 

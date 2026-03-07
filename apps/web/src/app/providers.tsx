@@ -6,11 +6,7 @@ import type { Config } from 'wagmi';
 import { mainnet, hardhat } from 'wagmi/chains';
 import { RainbowKitProvider } from '@rainbow-me/rainbowkit';
 import { ThemeProvider } from 'next-themes';
-import { useEffect } from 'react';
 import { CHAIN_ID } from '@/lib/constants';
-import { useUserAuthStore } from '@/stores/user-auth.store';
-import { useAdminAuthStore } from '@/stores/admin-auth.store';
-import { setUserToken, setAdminToken } from '@/lib/api/client';
 import '@rainbow-me/rainbowkit/styles.css';
 
 const chain = CHAIN_ID === 31337 ? hardhat : mainnet;
@@ -25,21 +21,14 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 60 * 1000,
+      retry: (failureCount, error) => {
+        const status = (error as { status?: number })?.status;
+        if (status === 429) return false;
+        return failureCount < 3;
+      },
     },
   },
 });
-
-function AuthHydration() {
-  const userAccess = useUserAuthStore((s) => s.accessToken);
-  const adminAccess = useAdminAuthStore((s) => s.accessToken);
-
-  useEffect(() => {
-    setUserToken(userAccess);
-    setAdminToken(adminAccess);
-  }, [userAccess, adminAccess]);
-
-  return null;
-}
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
@@ -47,7 +36,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <QueryClientProvider client={queryClient}>
         <RainbowKitProvider>
           <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-            <AuthHydration />
             {children}
           </ThemeProvider>
         </RainbowKitProvider>

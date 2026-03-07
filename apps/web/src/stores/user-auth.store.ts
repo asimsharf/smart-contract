@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { setUserToken } from '@/lib/api/client';
 
 interface UserAuthState {
   accessToken: string | null;
@@ -19,7 +18,6 @@ export const useUserAuthStore = create<UserAuthState>()(
       userId: null,
       walletAddress: null,
       setAuth: (access, refresh, userId, walletAddress) => {
-        setUserToken(access);
         set({
           accessToken: access,
           refreshToken: refresh,
@@ -28,7 +26,6 @@ export const useUserAuthStore = create<UserAuthState>()(
         });
       },
       clearAuth: () => {
-        setUserToken(null);
         set({
           accessToken: null,
           refreshToken: null,

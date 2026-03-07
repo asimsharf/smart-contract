@@ -1,70 +1,78 @@
 import { API_V1 } from '@/lib/constants';
 import type { ApiResponse } from './types';
+import { useUserAuthStore } from '@/stores/user-auth.store';
+import { useAdminAuthStore } from '@/stores/admin-auth.store';
 
-type AuthToken = string | null;
-
-let userToken: AuthToken = null;
-let adminToken: AuthToken = null;
-
-export function setUserToken(token: string | null) {
-  userToken = token;
-}
-
-export function setAdminToken(token: string | null) {
-  adminToken = token;
-}
-
-export function getUserToken() {
-  return userToken;
-}
-
-export function getAdminToken() {
-  return adminToken;
-}
-
-function getHeaders(useAdmin = false): HeadersInit {
-  const token = useAdmin ? adminToken : userToken;
-  const headers: HeadersInit = {
+function getHeaders(useAdmin = false): { headers: HeadersInit; hadAuth: boolean } {
+  const token = useAdmin
+    ? useAdminAuthStore.getState().accessToken
+    : useUserAuthStore.getState().accessToken;
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  return headers;
+  return { headers, hadAuth: !!token };
 }
 
-async function handleResponse<T>(res: Response): Promise<ApiResponse<T>> {
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function handleResponse<T>(
+  res: Response,
+  hadAuth = false,
+  useAdmin = false
+): Promise<ApiResponse<T>> {
   const json = await res.json();
   if (!res.ok) {
+    if (res.status === 401 && hadAuth) {
+      if (useAdmin) {
+        useAdminAuthStore.getState().clearAuth();
+      } else {
+        useUserAuthStore.getState().clearAuth();
+      }
+    }
     const message = json?.message ?? json?.error ?? 'Request failed';
-    throw new Error(Array.isArray(message) ? message.join(', ') : message);
+    throw new ApiError(
+      Array.isArray(message) ? message.join(', ') : message,
+      res.status,
+    );
   }
   return json as ApiResponse<T>;
 }
 
 export const api = {
   async get<T>(path: string, useAdmin = false): Promise<ApiResponse<T>> {
-    const res = await fetch(`${API_V1}${path}`, {
-      headers: getHeaders(useAdmin),
-    });
-    return handleResponse<T>(res);
+    const { headers, hadAuth } = getHeaders(useAdmin);
+    const res = await fetch(`${API_V1}${path}`, { headers });
+    return handleResponse<T>(res, hadAuth, useAdmin);
   },
 
   async post<T>(path: string, body?: unknown, useAdmin = false): Promise<ApiResponse<T>> {
+    const { headers, hadAuth } = getHeaders(useAdmin);
     const res = await fetch(`${API_V1}${path}`, {
       method: 'POST',
-      headers: getHeaders(useAdmin),
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
-    return handleResponse<T>(res);
+    return handleResponse<T>(res, hadAuth, useAdmin);
   },
 
   async patch<T>(path: string, body: unknown, useAdmin = false): Promise<ApiResponse<T>> {
+    const { headers, hadAuth } = getHeaders(useAdmin);
     const res = await fetch(`${API_V1}${path}`, {
       method: 'PATCH',
-      headers: getHeaders(useAdmin),
+      headers,
       body: JSON.stringify(body),
     });
-    return handleResponse<T>(res);
+    return handleResponse<T>(res, hadAuth, useAdmin);
   },
 };

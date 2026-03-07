@@ -3,6 +3,7 @@
  */
 
 import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { DeploymentService } from './deployment.service';
 import { AdminJwtAuthGuard } from '../auth/guards/admin-jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -14,6 +15,7 @@ import { RelinkProjectDto } from './dto/relink-project.dto';
 @Controller('admin/deployments')
 @UseGuards(AdminJwtAuthGuard, RolesGuard)
 @Roles(AdminRole.SUPER_ADMIN, AdminRole.ADMIN)
+@Throttle({ default: { limit: 500, ttl: 60000 } })
 export class DeploymentsController {
   constructor(private readonly deploymentService: DeploymentService) {}
 

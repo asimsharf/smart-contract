@@ -1,10 +1,12 @@
 # ChainLaunch — Development Makefile
 # Run services in order: infra → api → contracts → web
 
-.PHONY: help install infra api api-setup contracts web deploy
+.PHONY: help install infra api api-setup contracts web deploy up
 
 help:
 	@echo "ChainLaunch — Available targets:"
+	@echo ""
+	@echo "  make up            Start everything: infra, node, deploy, API, web (one command)"
 	@echo ""
 	@echo "  make infra         Start PostgreSQL + Redis (docker compose up -d)"
 	@echo "  make infra-down    Stop infra (docker compose down)"
@@ -48,6 +50,11 @@ deploy:
 # ─── Web ───────────────────────────────────────────────────────────────────
 web:
 	cd apps/web && pnpm run dev
+
+# ─── One command to run all ─────────────────────────────────────────────────
+up:
+	@chmod +x scripts/dev-all.sh 2>/dev/null || true
+	@./scripts/dev-all.sh
 
 # ─── All (run in separate terminals) ────────────────────────────────────────
 # Run: make infra && make api-setup

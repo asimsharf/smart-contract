@@ -11,6 +11,7 @@ import {
   Body,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { SettingsService } from './settings.service';
 import { Public } from '../common/decorators/public.decorator';
 import { AdminJwtAuthGuard } from '../auth/guards/admin-jwt-auth.guard';
@@ -34,6 +35,7 @@ export class SettingsController {
 @Controller('admin/settings')
 @UseGuards(AdminJwtAuthGuard, RolesGuard)
 @Roles(AdminRole.SUPER_ADMIN, AdminRole.ADMIN)
+@Throttle({ default: { limit: 500, ttl: 60000 } })
 export class AdminSettingsController {
   constructor(private readonly settingsService: SettingsService) {}
 

@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { setAdminToken } from '@/lib/api/client';
 
 interface AdminAuthState {
   accessToken: string | null;
@@ -19,7 +18,6 @@ export const useAdminAuthStore = create<AdminAuthState>()(
       adminId: null,
       email: null,
       setAuth: (access, refresh, adminId, email) => {
-        setAdminToken(access);
         set({
           accessToken: access,
           refreshToken: refresh,
@@ -28,7 +26,6 @@ export const useAdminAuthStore = create<AdminAuthState>()(
         });
       },
       clearAuth: () => {
-        setAdminToken(null);
         set({
           accessToken: null,
           refreshToken: null,

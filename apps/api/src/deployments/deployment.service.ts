@@ -34,7 +34,7 @@ export interface DeployResult {
   deployerAddress: string;
   tokenTxHash?: string;
   saleTxHash?: string;
-  deployedBlock?: bigint;
+  deployedBlock?: number;
 }
 
 @Injectable()
@@ -132,17 +132,35 @@ export class DeploymentService {
 
     this.logger.log(`Token deployed at ${tokenAddress}`);
 
+    // Deploy Sale: Hardhat automining can race on nonce; retry on "nonce too low"
     this.logger.log(`Deploying sale for project ${params.projectId}`);
-    const sale = await SaleFactory.deploy(
-      tokenAddress,
-      rateWei,
-      params.startTime,
-      params.endTime,
-      softCapWei,
-      hardCapWei,
-    );
-    const saleReceipt = await sale.deploymentTransaction()?.wait();
-    const saleAddress = await sale.getAddress();
+    let sale: ethers.Contract;
+    let saleReceipt: ethers.TransactionReceipt | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, 200 * attempt));
+      }
+      try {
+        sale = (await SaleFactory.deploy(
+          tokenAddress,
+          rateWei,
+          params.startTime,
+          params.endTime,
+          softCapWei,
+          hardCapWei,
+        )) as ethers.Contract;
+        saleReceipt = await sale.deploymentTransaction()?.wait() ?? null;
+        break;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (attempt < 2 && (msg.includes('nonce') || msg.includes('NONCE') || msg.includes('Nonce'))) {
+          this.logger.warn(`Sale deploy nonce error (attempt ${attempt + 1}/3), retrying...`);
+          continue;
+        }
+        throw err;
+      }
+    }
+    const saleAddress = await sale!.getAddress();
 
     this.logger.log(`Sale deployed at ${saleAddress}`);
 
@@ -150,8 +168,34 @@ export class DeploymentService {
       setSaleContract: (addr: string) => Promise<ethers.TransactionResponse>;
       transferOwnership: (addr: string) => Promise<ethers.TransactionResponse>;
     };
-    await (await tokenContract.setSaleContract(saleAddress)).wait();
-    await (await tokenContract.transferOwnership(saleAddress)).wait();
+
+    const runWithNonceRetry = async <T>(fn: () => Promise<T>): Promise<T> => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 300 * attempt));
+        try {
+          return await fn();
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (attempt < 2 && (msg.includes('nonce') || msg.includes('NONCE') || msg.includes('Nonce'))) {
+            this.logger.warn(`Nonce error (attempt ${attempt + 1}/3), retrying...`);
+            continue;
+          }
+          throw err;
+        }
+      }
+      return undefined as T;
+    };
+
+    await runWithNonceRetry(async () => {
+      await new Promise((r) => setTimeout(r, 150));
+      const tx = await tokenContract.setSaleContract(saleAddress);
+      return tx.wait();
+    });
+    await runWithNonceRetry(async () => {
+      await new Promise((r) => setTimeout(r, 150));
+      const tx = await tokenContract.transferOwnership(saleAddress);
+      return tx.wait();
+    });
 
     const result: DeployResult = {
       projectId: params.projectId,
@@ -161,7 +205,7 @@ export class DeploymentService {
       deployerAddress: wallet.address,
       tokenTxHash: tokenReceipt?.hash,
       saleTxHash: saleReceipt?.hash,
-      deployedBlock: saleReceipt?.blockNumber ? BigInt(saleReceipt.blockNumber) : undefined,
+      deployedBlock: saleReceipt?.blockNumber !== undefined ? Number(saleReceipt.blockNumber) : undefined,
     };
 
     await this.linkProject(params.projectId, result);
