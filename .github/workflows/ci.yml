@@ -1,0 +1,168 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+  lint-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Build shared package
+        run: |
+          cd packages/shared && pnpm install && pnpm run build
+
+      - name: Install API deps
+        run: pnpm install --frozen-lockfile
+        working-directory: apps/api
+
+      - name: Typecheck API
+        run: pnpm exec tsc --noEmit
+        working-directory: apps/api
+
+      - name: Test API
+        run: pnpm test
+        working-directory: apps/api
+
+      - name: Install web deps
+        run: pnpm install --frozen-lockfile
+        working-directory: apps/web
+
+      - name: Lint web
+        run: pnpm run lint
+        working-directory: apps/web
+
+  build-shared:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+      - name: Build shared
+        run: pnpm install && pnpm run build
+        working-directory: packages/shared
+
+  build-api:
+    needs: build-shared
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chainlaunch_test
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: test-secret-min-32-characters-long
+      JWT_REFRESH_SECRET: test-refresh-secret-min-32-chars
+      ADMIN_JWT_ACCESS_SECRET: admin-test-secret-min-32-chars
+      ADMIN_JWT_REFRESH_SECRET: admin-refresh-secret-min-32-chars
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: chainlaunch_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+      - name: Build shared package
+        run: pnpm install && pnpm run build
+        working-directory: packages/shared
+      - name: Install API deps
+        run: pnpm install --frozen-lockfile
+        working-directory: apps/api
+      - name: Generate Prisma client
+        run: pnpm prisma generate
+        working-directory: apps/api
+      - name: Run migrations
+        run: pnpm prisma migrate deploy
+        working-directory: apps/api
+      - name: Build API
+        run: pnpm run build
+        working-directory: apps/api
+
+  build-web:
+    needs: build-shared
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:3001
+      NEXT_PUBLIC_CHAIN_ID: '31337'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+      - name: Build shared package
+        run: pnpm install && pnpm run build
+        working-directory: packages/shared
+      - name: Install web deps
+        run: pnpm install --frozen-lockfile
+        working-directory: apps/web
+      - name: Build web
+        run: pnpm run build
+        working-directory: apps/web
+
+  contract-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+      - name: Install contract deps
+        run: pnpm install
+        working-directory: packages/contracts
+      - name: Compile contracts
+        run: pnpm run compile
+        working-directory: packages/contracts
+      - name: Run contract tests
+        run: pnpm test
+        working-directory: packages/contracts

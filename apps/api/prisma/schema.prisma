@@ -1,0 +1,333 @@
+// ChainLaunch — Production-style Prisma Schema
+// Phase 2 Step 1 (Reviewed & Updated)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// USER AUTH & IDENTITY
+// =============================================================================
+
+model User {
+  id         String     @id @default(cuid())
+  email      String?    @unique
+  status     UserStatus @default(ACTIVE)
+  lastSeenAt DateTime?
+  deletedAt  DateTime?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  profile        Profile?
+  walletAccounts WalletAccount[]
+  userSessions   UserSession[]
+  transactions   Transaction[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([deletedAt])
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+}
+
+model Profile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName String?
+  avatarUrl   String?
+  bio         String?
+  twitter     String?
+  discord     String?
+  website     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model WalletAccount {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  address   String
+  chainId   Int      @default(31337)
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([address, chainId])
+  @@index([userId])
+  @@index([address])
+  @@index([address, chainId])
+}
+
+model WalletNonce {
+  id        String    @id @default(cuid())
+  address   String
+  nonce     String
+  message   String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([address])
+  @@index([expiresAt])
+}
+
+model UserSession {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash String
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([refreshTokenHash])
+  @@index([expiresAt])
+}
+
+// =============================================================================
+// ADMIN AUTH (Fully separate from user auth)
+// =============================================================================
+
+model AdminUser {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String
+  name         String?
+  role         AdminRole   @default(ADMIN)
+  status       AdminStatus @default(ACTIVE)
+  lastLoginAt  DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  adminSessions   AdminSession[]
+  createdProjects Project[]     @relation("ProjectCreatedBy")
+  updatedProjects Project[]     @relation("ProjectUpdatedBy")
+
+  @@index([email])
+  @@index([status])
+  @@index([deletedAt])
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  ADMIN
+  MODERATOR
+}
+
+enum AdminStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model AdminSession {
+  id               String    @id @default(cuid())
+  adminUserId      String
+  adminUser        AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  refreshTokenHash String
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([adminUserId])
+  @@index([refreshTokenHash])
+  @@index([expiresAt])
+}
+
+// =============================================================================
+// PROJECTS
+// =============================================================================
+
+model Project {
+  id               String        @id @default(cuid())
+  title            String
+  slug             String        @unique
+  description      String
+  shortDescription String?
+  imageUrl         String?
+  websiteUrl       String?
+  twitterUrl       String?
+  discordUrl       String?
+  contractAddress  String?       // Sale contract (where users send ETH)
+  tokenAddress     String?       // Token contract
+  chainId          Int           @default(31337)
+  tokenSymbol      String?
+  tokenName        String?
+  tokenDecimals    Int           @default(18)
+  saleRate         Decimal?      @db.Decimal(18, 6)
+  status           ProjectStatus @default(DRAFT)
+  totalRaised      Decimal       @default(0) @db.Decimal(18, 6)
+  softCap          Decimal?      @db.Decimal(18, 6)
+  hardCap          Decimal?      @db.Decimal(18, 6)
+  startDate        DateTime?
+  endDate          DateTime?
+  createdBy        String?
+  updatedBy        String?
+  deletedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  publishedAt      DateTime?
+
+  creator      AdminUser?    @relation("ProjectCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  updater      AdminUser?    @relation("ProjectUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+  transactions Transaction[]
+  deployments  ProjectDeployment[]
+
+  @@index([status])
+  @@index([slug])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@index([status, deletedAt])
+  @@index([contractAddress, chainId])
+}
+
+model ProjectDeployment {
+  id              String   @id @default(cuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chainId         Int
+  tokenAddress    String
+  saleAddress     String
+  deployerAddress String
+  tokenTxHash     String?
+  saleTxHash      String?
+  deployedBlock   BigInt?
+  createdAt       DateTime @default(now())
+
+  @@unique([projectId])
+  @@index([projectId])
+  @@index([chainId])
+}
+
+enum ProjectStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  ENDED
+}
+
+// =============================================================================
+// TRANSACTIONS
+// =============================================================================
+
+model Transaction {
+  id                  String              @id @default(cuid())
+  userId              String
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId           String
+  project             Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  txHash              String?             @unique
+  walletAddress       String
+  chainId             Int                 @default(31337)
+  blockNumber         BigInt?
+  amount              Decimal             @db.Decimal(18, 6)
+  tokenAmount         Decimal?            @db.Decimal(18, 6)
+  status              TransactionStatus   @default(SUBMITTED)
+  type                TransactionType     @default(CONTRIBUTION)
+  verificationMethod  VerificationMethod?
+  verifiedAt          DateTime?
+  failureReason       String?
+  metadata            Json?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([txHash])
+  @@index([createdAt])
+  @@index([status])
+  @@index([walletAddress])
+}
+
+enum TransactionStatus {
+  SUBMITTED
+  PENDING
+  CONFIRMED
+  FAILED
+  REJECTED
+}
+
+enum TransactionType {
+  CONTRIBUTION
+  REFUND
+  CLAIM
+}
+
+enum VerificationMethod {
+  RPC
+  EVENT_INDEXER
+  MANUAL
+  NONE
+}
+
+// =============================================================================
+// EVENT INDEXER (Phase 5)
+// =============================================================================
+
+model IndexedBlockProgress {
+  id        String   @id @default(cuid())
+  chainId   Int
+  saleAddress String
+  lastBlock BigInt   @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([chainId, saleAddress])
+  @@index([chainId])
+}
+
+model IndexedEvent {
+  id           String   @id @default(cuid())
+  chainId      Int
+  saleAddress  String
+  txHash       String
+  blockNumber  BigInt
+  logIndex     Int
+  buyer        String
+  ethAmount    String   // wei as string
+  tokenAmount  String   // formatted
+  projectId    String?
+  reconciledAt DateTime?
+  createdAt    DateTime @default(now())
+
+  @@unique([chainId, txHash, logIndex])
+  @@index([chainId, saleAddress])
+  @@index([txHash])
+  @@index([projectId])
+}
+
+// =============================================================================
+// PLATFORM SETTINGS
+// =============================================================================
+
+model PlatformSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  valueJson   Json?
+  isPublic    Boolean  @default(false)
+  category    String?
+  description String?
+  updatedAt   DateTime @updatedAt
+
+  @@index([key])
+  @@index([isPublic])
+}
